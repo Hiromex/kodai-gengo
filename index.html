@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kodai Gengo</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: #222639; color: #e9e4d6; font: 14px system-ui, sans-serif; display: grid; gap: 10px; }
+  canvas { width: 100%; height: 150px; background: #171a28; border-bottom: 2px solid #c9a95c; }
+  textarea { width: 100%; height: 70px; resize: vertical; background: #171a28; color: inherit; border: 1px solid #4a506e; border-radius: 4px; padding: 8px; font: inherit; }
+  label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  input[type=range] { flex: 1; accent-color: #c9a95c; }
+  button { padding: 11px; border: 0; border-radius: 4px; background: #c9a95c; color: #171a28; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #aviso { margin: 0; min-height: 1.2em; font-size: 13px; }
+</style>
+</head>
+<body>
+<canvas id="previa" width="624" height="300" aria-label="Prévia do texto"></canvas>
+<textarea id="texto" placeholder="Escreva aqui" aria-label="Texto"></textarea>
+<label>Tamanho <input id="tamanho" type="range" min="30" max="400" value="120"></label>
+<label>Cor <input id="cor" type="color" value="#ffffff"></label>
+<label>Cor do contorno <input id="contorno" type="color" value="#000000"></label>
+<label>Contorno <input id="espessura" type="range" min="0" max="10" value="2"></label>
+<button id="colocar" disabled>Colocar na mesa</button>
+<p id="aviso" role="status"></p>
+
+<script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+<script type="module">
+import OBR, { buildPath } from "https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm";
+
+const $ = id => document.getElementById(id);
+const avisar = msg => $("aviso").textContent = msg;
+let fonte, pronto = false;
+
+// Converte o texto em comandos de desenho, centralizados na origem
+function desenhar(texto, tamanho) {
+  const linhas = texto.split("\n");
+  const altura = tamanho * 1.25;
+  const comandos = [];
+  linhas.forEach((linha, i) => {
+    const largura = fonte.getAdvanceWidth(linha, tamanho);
+    comandos.push(...fonte.getPath(linha, -largura / 2, i * altura, tamanho).commands);
+  });
+  if (!comandos.length) return null;
+  const xs = [], ys = [];
+  for (const c of comandos) if ("x" in c) { xs.push(c.x); ys.push(c.y); }
+  if (!xs.length) return null;
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const dx = (minX + maxX) / 2, dy = (minY + maxY) / 2;
+  const x = v => Math.round((v - dx) * 10) / 10;
+  const y = v => Math.round((v - dy) * 10) / 10;
+  // Códigos do Owlbear: 0 mover, 1 linha, 2 curva quadrática, 4 cúbica, 5 fechar
+  const lista = comandos.map(c => {
+    if (c.type === "M") return [0, x(c.x), y(c.y)];
+    if (c.type === "L") return [1, x(c.x), y(c.y)];
+    if (c.type === "Q") return [2, x(c.x1), y(c.y1), x(c.x), y(c.y)];
+    if (c.type === "C") return [4, x(c.x1), y(c.y1), x(c.x2), y(c.y2), x(c.x), y(c.y)];
+    return [5];
+  });
+  return { lista, largura: maxX - minX, altura: maxY - minY };
+}
+
+function previa() {
+  const tela = $("previa"), g = tela.getContext("2d");
+  g.clearRect(0, 0, tela.width, tela.height);
+  if (!fonte) return;
+  const d = desenhar($("texto").value || "Kodai Gengo", 100);
+  if (!d) return;
+  const escala = Math.min(1.2, (tela.width - 40) / d.largura, (tela.height - 40) / d.altura);
+  g.save();
+  g.translate(tela.width / 2, tela.height / 2);
+  g.scale(escala, escala);
+  const p = new Path2D();
+  for (const [t, ...n] of d.lista) {
+    if (t === 0) p.moveTo(...n);
+    else if (t === 1) p.lineTo(...n);
+    else if (t === 2) p.quadraticCurveTo(...n);
+    else if (t === 4) p.bezierCurveTo(...n);
+    else p.closePath();
+  }
+  const esp = Number($("espessura").value);
+  if (esp) {
+    g.lineWidth = esp;
+    g.strokeStyle = $("contorno").value;
+    g.stroke(p);
+  }
+  g.fillStyle = $("cor").value;
+  g.fill(p);
+  g.restore();
+
+  const faltam = [...new Set([...$("texto").value])]
+    .filter(c => c.trim() && !fonte.charToGlyphIndex(c));
+  avisar(faltam.length ? "A fonte não tem: " + faltam.join(" ") : "");
+}
+
+$("colocar").onclick = async () => {
+  const d = $("texto").value.trim() && desenhar($("texto").value, Number($("tamanho").value));
+  if (!d) return avisar("Escreva um texto primeiro.");
+  try {
+    if (!await OBR.scene.isReady()) return avisar("Abra uma cena antes.");
+    const [w, h] = await Promise.all([OBR.viewport.getWidth(), OBR.viewport.getHeight()]);
+    const centro = await OBR.viewport.inverseTransformPoint({ x: w / 2, y: h / 2 });
+    const esp = Number($("espessura").value);
+    const item = buildPath()
+      .commands(d.lista)
+      .fillRule("nonzero")
+      .fillColor($("cor").value)
+      .fillOpacity(1)
+      .strokeColor($("contorno").value)
+      .strokeOpacity(esp ? 1 : 0)
+      .strokeWidth(esp)
+      .position(centro)
+      .layer("TEXT")
+      .name("Texto Kodai")
+      .build();
+    await OBR.scene.items.addItems([item]);
+    avisar("Texto colocado no centro da tela.");
+  } catch (e) {
+    console.error(e);
+    avisar("Não foi possível colocar. Tente um texto menor ou confira sua permissão na sala.");
+  }
+};
+
+for (const id of ["texto", "cor", "contorno", "espessura"]) $(id).oninput = previa;
+
+try {
+  const r = await fetch("KodaiGengo-Regular.ttf");
+  if (!r.ok) throw new Error(r.status);
+  fonte = opentype.parse(await r.arrayBuffer());
+  previa();
+} catch (e) {
+  avisar("Não achei o arquivo KodaiGengo-Regular.ttf na mesma pasta.");
+}
+
+if (OBR.isAvailable) {
+  OBR.onReady(() => { pronto = true; $("colocar").disabled = !fonte; });
+} else {
+  avisar("Prévia apenas. Abra pelo Owlbear para colocar na mesa.");
+}
+</script>
+</body>
+</html>

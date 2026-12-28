@@ -1,0 +1,13 @@
+{
+  "name": "Kodai Gengo",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "description": "Escreve na mesa com a fonte Kodai Gengo",
+  "action": {
+    "title": "Kodai Gengo",
+    "icon": "/kodai-gengo/icon.svg",
+    "popover": "/kodai-gengo/index.html",
+    "width": 340,
+    "height": 460
+  }
+}
