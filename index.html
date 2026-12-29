@@ -9,7 +9,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; padding: 14px; background: #222639; color: #e9e4d6; font: 14px system-ui, sans-serif; display: grid; gap: 9px; }
   canvas { width: 100%; height: 160px; object-fit: contain; background: #171a28; border-bottom: 2px solid #c9a95c; }
-  textarea, select { background: #171a28; color: inherit; border: 1px solid #4a506e; border-radius: 4px; padding: 7px; font: inherit; }
+  textarea, select, input[type=text] { background: #171a28; color: inherit; border: 1px solid #4a506e; border-radius: 4px; padding: 7px; font: inherit; }
   textarea { width: 100%; height: 76px; resize: vertical; }
   label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   input[type=range] { flex: 1; accent-color: #c9a95c; }
@@ -22,6 +22,8 @@
 <canvas id="previa" aria-label="Prévia do texto"></canvas>
 <p id="peso"></p>
 <textarea id="texto" placeholder="Escreva aqui. Enter quebra a linha." aria-label="Texto"></textarea>
+<label>Nome <input id="nome" type="text" maxlength="60" placeholder="Ex.: carta do mestre" style="flex:1"></label>
+<label>Qualidade <select id="qualidade"><option value="80,2048,0.9">Normal</option><option value="110,3072,0.92" selected>Alta</option><option value="140,4096,0.95">Máxima</option></select></label>
 <label>Largura da folha <input id="largura" type="range" min="6" max="30" value="14"></label>
 <label>Alinhamento <select id="alinhar"><option value="left">Esquerda</option><option value="center" selected>Centro</option><option value="right">Direita</option></select></label>
 <label>Entre linhas <input id="entre" type="range" min="1" max="2" step="0.05" value="1.35"></label>
@@ -39,9 +41,8 @@ import OBR, { buildImage, buildImageUpload } from "https://cdn.jsdelivr.net/npm/
 
 const $ = id => document.getElementById(id);
 const avisar = msg => $("aviso").textContent = msg;
-const CAMPOS = ["texto","largura","alinhar","entre","tamanho","fundo","cor","contorno","espessura"];
-const LETRA = 80;      // resolução da letra, em pixels
-const MAXIMO = 2048;   // maior lado permitido para a imagem
+const CAMPOS = ["texto","nome","qualidade","largura","alinhar","entre","tamanho","fundo","cor","contorno","espessura"];
+let LETRA, MAXIMO, COMPRESSAO; // definidos pela qualidade escolhida
 const tela = $("previa");
 let ultimoNome = "", blobAtual = null, fontePronta = false, vez = 0;
 
@@ -81,6 +82,7 @@ function quebrar(g, texto, limite) {
 
 function desenhar() {
   if (!fontePronta) return;
+  [LETRA, MAXIMO, COMPRESSAO] = $("qualidade").value.split(",").map(Number);
   const texto = $("texto").value.normalize("NFC") || "Kodai Gengo";
   const g = tela.getContext("2d");
   const fonte = `${LETRA}px KodaiGengo`;
@@ -111,7 +113,7 @@ function desenhar() {
   g.fillStyle = $("cor").value;
   g.strokeStyle = $("contorno").value;
   const esp = Number($("espessura").value);
-  g.lineWidth = esp * 2;
+  g.lineWidth = esp * 2 * LETRA / 80;
   const x = alinhar === "left" ? margem : alinhar === "right" ? w - margem : w / 2;
   linhas.forEach((linha, i) => {
     const y = margem + LETRA * 0.95 + i * passo;
@@ -129,8 +131,8 @@ function desenhar() {
   tela.toBlob(blob => {
     if (atual !== vez) return;
     blobAtual = blob;
-    $("peso").textContent = `${tela.width} × ${tela.height} px, ${Math.ceil(blob.size / 1024)} KB`;
-  }, "image/webp", 0.9);
+    $("peso").textContent = `${tela.width} × ${tela.height} px, ${Math.ceil(blob.size / 1024)} KB${escala < 1 ? " (reduzida ao limite)" : ""}`;
+  }, "image/webp", COMPRESSAO);
 }
 
 $("salvar").onclick = async () => {
@@ -139,7 +141,8 @@ $("salvar").onclick = async () => {
   try {
     if (!await OBR.scene.isReady()) return avisar("Abra uma cena antes.");
     const dpiCena = await OBR.scene.grid.getDpi();
-    ultimoNome = "Kodai " + new Date().toISOString().slice(5, 19).replace("T", " ").replaceAll(":", "");
+    ultimoNome = $("nome").value.trim().replace(/[\\/:*?"<>|]/g, "-")
+      || "Kodai " + new Date().toLocaleString("pt-BR").replace(/[/:,]/g, "-");
     // navegadores sem WebP geram PNG
     const ext = blobAtual.type === "image/webp" ? "webp" : "png";
     const arquivo = new File([blobAtual], `${ultimoNome}.${ext}`, { type: blobAtual.type });
