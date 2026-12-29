@@ -16,9 +16,12 @@
   button { padding: 10px; border: 0; border-radius: 4px; background: #c9a95c; color: #171a28; font-weight: 700; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   p { margin: 0; font-size: 13px; }
+  #bloqueio, body.jogador > :not(#bloqueio) { display: none; }
+  body.jogador > #bloqueio { display: block; }
 </style>
 </head>
 <body>
+<p id="bloqueio">Somente o mestre pode criar textos.</p>
 <canvas id="previa" aria-label="Prévia do texto"></canvas>
 <p id="peso"></p>
 <textarea id="texto" placeholder="Escreva aqui. Enter quebra a linha." aria-label="Texto"></textarea>
@@ -33,6 +36,7 @@
 <label>Cor do contorno <input id="contorno" type="color" value="#000000"></label>
 <label>Contorno <input id="espessura" type="range" min="0" max="8" value="3"></label>
 <button id="salvar" disabled>1. Salvar na biblioteca</button>
+<label style="justify-content:flex-start"><input id="oculto" type="checkbox" checked> Colocar oculto dos jogadores</label>
 <button id="colocar" disabled>2. Escolher e colocar na mesa</button>
 <p id="aviso" role="status"></p>
 
@@ -184,10 +188,13 @@ $("colocar").onclick = async () => {
     const item = buildImage(escolhida.image, escolhida.grid)
       .position(centro)
       .layer("TEXT")
+      .visible(!$("oculto").checked)
       .name("Texto Kodai")
       .build();
     await OBR.scene.items.addItems([item]);
-    avisar("Texto colocado no centro da tela.");
+    avisar($("oculto").checked
+      ? "Texto colocado oculto. Selecione-o e use o ícone de olho para revelar."
+      : "Texto colocado no centro da tela.");
   } catch (e) {
     console.error(e);
     avisar("Não foi possível colocar: " + (e?.message || "erro do Owlbear"));
@@ -206,10 +213,17 @@ try {
 }
 
 if (OBR.isAvailable) {
-  OBR.onReady(() => {
-    $("salvar").disabled = !fontePronta;
-    $("colocar").disabled = false;
-    OBR.action.setHeight(640);
+  document.body.classList.add("jogador"); // bloqueado até confirmar o papel
+  OBR.onReady(async () => {
+    const aplicar = papel => {
+      const mestre = papel === "GM";
+      document.body.classList.toggle("jogador", !mestre);
+      $("salvar").disabled = !mestre || !fontePronta;
+      $("colocar").disabled = !mestre;
+      OBR.action.setHeight(mestre ? 700 : 70);
+    };
+    aplicar(await OBR.player.getRole());
+    OBR.player.onChange(jogador => aplicar(jogador.role));
   });
 } else {
   avisar("Prévia apenas. Abra pelo Owlbear para salvar e colocar na mesa.");
